@@ -1,73 +1,66 @@
 # IClippEr
 
-A personal AI tool that finds the most engaging moments in long videos and turns them into ranked, captioned short-form clips. It runs on your own machine, with no accounts, subscriptions or limits. See [ARCHITECTURE.md](ARCHITECTURE.md) for the system design and phase plan.
+I got tired of scrubbing through hour-long streams and podcasts looking for the 30 seconds worth posting, so I built this. You give it a long video, it transcribes the whole thing, figures out which moments actually hold up on their own, and cuts them into vertical clips with captions burned in.
 
-## Status
+It runs on my own PC. No accounts, no watermark you didn't ask for, no "3 free exports per month".
 
-| Phase | Scope | State |
-|---|---|---|
-| 1 | Complete UI & dashboard | ✅ done |
-| 2 | FastAPI backend, YouTube checks, uploads, job queue, media prep | ✅ done |
-| 3 | Transcription + AI moment detection | ✅ done |
-| 4 | FFmpeg clip rendering, reframing, exports | next |
-| 5 | Studio ↔ backend, animated caption rendering | – |
-| 6 | Tests, hardening, optimization | – |
-| later | Accounts & subscriptions, only if shared | deferred |
+## How it works
 
-## Run it
+1. **Import** a video file, or a YouTube link to your own video.
+2. **Transcribe** locally with Whisper. Every word gets a timestamp, which later drives the cuts and the word-by-word captions.
+3. **Measure** the audio across the whole video: where it gets loud, where people pause, how fast they talk, where the scene changes.
+4. **Pick moments** with an LLM in two passes. The first pass goes through the transcript in 20-minute windows and pulls out candidates. The second ranks all of them together on hook, emotion, payoff, whether it makes sense without context, and so on. Cuts get snapped to full sentences so nothing starts mid-word.
+5. **Edit** in the studio if you want: trim, change the caption style, fix a misheard word, pick 9:16, 1:1 or 16:9.
+6. **Export** to MP4. The crop follows whoever is talking, captions and the progress bar are burned in, and the audio is normalized to -14 LUFS (what TikTok, Shorts and Reels use). You can also grab everything at once as a ZIP.
 
-Two terminals, from the repo root.
+## Setup
 
-**1. API** (Python 3.12):
+You need Python 3.12, Node 20+, and FFmpeg. If FFmpeg isn't on your PATH, the API falls back to the copy that comes with `imageio-ffmpeg`.
+
+Run the API in one terminal:
 
 ```powershell
 cd apps/api
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-copy .env.example .env          # optional: add YOUTUBE_API_KEY etc.
+copy .env.example .env
 .venv\Scripts\python -m uvicorn app.main:app --port 8000
 ```
 
-The API listens on `127.0.0.1` only. It stores the SQLite database, uploads and media in `apps/api/storage/`. The job worker runs inside the API process (set `EMBEDDED_WORKER=false` and run `python -m app.worker` to split it out).
-
-FFmpeg: a system install on `PATH` is used if present, otherwise the copy bundled by `imageio-ffmpeg`.
-
-**2. Web app** (Node 20+):
+And the web app in another:
 
 ```powershell
 cd apps/web
 npm install
-copy .env.example .env.local    # set NEXT_PUBLIC_API_MODE=live
-npm run dev                     # http://localhost:3000
+copy .env.example .env.local
+npm run dev
 ```
 
-`NEXT_PUBLIC_API_MODE=demo` runs the UI on clearly labelled sample data with no backend.
+Then open http://localhost:3000. Set `NEXT_PUBLIC_API_MODE=live` in `.env.local` to use the real API; `demo` shows sample data so you can poke at the UI without the backend.
 
-Settings → Backend shows what's configured (FFmpeg, keys, worker).
+The API only listens on 127.0.0.1. Everything it stores (database, uploads, transcripts, exports) goes into `apps/api/storage/`.
 
-## AI setup (Phase 3)
+## Picking the AI
 
-Clip picking needs one LLM. Set `LLM_PROVIDER` in `apps/api/.env`:
+Moment detection needs an LLM. Set `LLM_PROVIDER` in `apps/api/.env`:
 
-| Provider | Cost | Setup |
-|---|---|---|
-| `gemini` (default) | Free tier | `GEMINI_API_KEY` from [aistudio.google.com](https://aistudio.google.com) → Get API key |
-| `anthropic` | Paid per use, best picks | `ANTHROPIC_API_KEY` from console.anthropic.com |
-| `ollama` | Free, offline, weaker | Install Ollama, `ollama pull qwen3:4b` |
+- `gemini` is the default. The free tier is enough for personal use. Get a key at [aistudio.google.com](https://aistudio.google.com).
+- `anthropic` costs money per video but gives the best picks. Key from console.anthropic.com.
+- `ollama` runs fully offline (`ollama pull qwen3:4b`), but small models are noticeably worse at judging what's funny or interesting.
 
-Transcription is always local and free (faster-whisper). On an NVIDIA GPU it uses `large-v3-turbo` (about 20× real time on an RTX 3050 Ti); otherwise `small` on the CPU. The model downloads once on first use.
+Transcription is always local. On an NVIDIA GPU it uses `large-v3-turbo`, which handles about 20 minutes of audio per minute on an RTX 3050 Ti. Without a GPU it falls back to `small` on the CPU. The model downloads the first time you use it.
 
-## What works now
+Exports also use the GPU when they can (NVENC). If that doesn't work on your machine, it quietly switches to x264.
 
-- **YouTube links**: validated and checked. With `YOUTUBE_API_KEY` that covers duration, privacy, live status and age/region restrictions. Without a key it confirms title and channel via oEmbed.
-- **Importing a YouTube video**: by default you upload your copy of it, and the project keeps the YouTube title and thumbnail. Direct download (`YOUTUBE_MEDIA_FETCH_ENABLED=true`) is meant only for content you own or are licensed to use.
-- **Uploads**: up to 8 GB, sent straight to the API. Identical files are detected, and their prepared media is reused.
-- **Background pipeline**: import → probe → audio extraction (16 kHz WAV) → thumbnail, with live progress. Every stage is checkpointed, so a retry resumes where it stopped. Crashes are retried automatically, and stale jobs are requeued.
-- **Transcription**: word-level timestamps, chunked so multi-hour audio stays light on memory, and cached per source.
-- **Signals** across the whole video: loudness peaks, silences, speech rate, scene cuts.
-- **AI moment detection**, in two passes. First, overlapping ~20-minute windows are mined with a category playbook (gaming, podcast, comedy, education, reaction or storytelling, auto-detected by default). Then all candidates are ranked together on hook, emotion, standalone, payoff, novelty and shareability. Cuts snap to whole sentences, and the score blends the AI rubric (85%) with measured energy (15%). Clips scoring under `LLM_MIN_SCORE` are dropped.
-- **Results and studio** use real clips. The preview plays the source video with synced word-by-word captions. Edits save, and **Regenerate** asks the AI for a fresh cut of a moment.
-- **Not yet** (Phase 4): rendered MP4 exports, ZIP, speaker-tracking reframe, per-clip preview files.
+## Background music
+
+Drop any MP3, M4A, WAV, OGG or FLAC files into `apps/api/storage/music/` and they show up in the studio's audio tab. They get mixed under the voice when you export. Only use tracks you have the rights to.
+
+## YouTube
+
+By default a YouTube link only pulls the title, thumbnail and some checks (privacy, live status, region locks), and you upload your own copy of the video. `YOUTUBE_MEDIA_FETCH_ENABLED=true` downloads it directly with yt-dlp. YouTube's terms only allow that for videos you own or have permission to use, so keep it to your own uploads.
+
+A `YOUTUBE_API_KEY` is optional. Without one, only the title and channel get checked.
 
 ## Tests
 
@@ -75,3 +68,11 @@ Transcription is always local and free (faster-whisper). On an NVIDIA GPU it use
 cd apps/api; .venv\Scripts\python -m pytest -q
 cd apps/web; npm run lint; npx tsc --noEmit
 ```
+
+## Things that don't work yet
+
+- Emojis show up in the studio preview but don't get burned into exports. libass can't draw colour emoji.
+- No custom logo or intro/outro cards.
+- The preview streams the original file, so a format your browser can't play (like HEVC in some browsers) won't preview, even though it still exports fine.
+
+[ARCHITECTURE.md](ARCHITECTURE.md) has the longer explanation of how the pieces fit together.

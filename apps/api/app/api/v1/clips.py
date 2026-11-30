@@ -1,5 +1,6 @@
 import json
 import mimetypes
+import re
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
@@ -11,8 +12,9 @@ from ...core.errors import ApiError, not_found
 from ...models import Clip
 from ...schemas import ClipOut, ClipPatch
 from ...services import detect, llm
-from ...worker.pipeline import build_clip
-from .serializers import clip_out
+from ...worker.pipeline import _read_json, build_clip
+from ...worker.queue import enqueue_render
+from .serializers import clip_out, render_state
 
 router = APIRouter()
 
@@ -70,7 +72,9 @@ def regenerate(clip_id: str, db: Session = Depends(get_db)):
         raise ApiError(503 if e.retryable else 422, "llm_error", str(e)) from e
     if r is None:
         raise ApiError(422, "regenerate_failed", "The AI couldn't find a better cut for this moment. Try again.")
-    clip = build_clip(p.id, {**r, "score": round(0.85 * detect.llm_score(r["scores"]) + 0.15 * 50)}, words, p.settings, p.duration_sec)
+    sig = _read_json(storage.resolve(p.media["signals"])) if (p.media or {}).get("signals") else None
+    score = round(0.85 * detect.llm_score(r["scores"]) + 0.15 * detect.energy_score(sig, r["start"], r["end"]))
+    clip = build_clip(p.id, {**r, "score": score}, words, p.settings, p.duration_sec)
     for field in ("title", "description", "start", "end", "score", "scores", "reason", "caption", "hashtags", "tags", "hook_line", "words"):
         setattr(c, field, getattr(clip, field))
     c.edit = {**c.edit, "trimStart": clip.start, "trimEnd": clip.end, "wordOverrides": {}}
@@ -78,15 +82,19 @@ def regenerate(clip_id: str, db: Session = Depends(get_db)):
     return clip_out(c)
 
 
-@router.post("/clips/{clip_id}/render")
-def render(clip_id: str, db: Session = Depends(get_db)):
-    _get(db, clip_id)
-    raise ApiError(501, "not_implemented", "Rendering clips arrives in Phase 4.")
+@router.post("/clips/{clip_id}/render", response_model=ClipOut, response_model_by_alias=True)
+def render(clip_id: str, force: bool = False, db: Session = Depends(get_db)):
+    """Queue an MP4 export. Does nothing if an up-to-date export already exists (unless force)."""
+    c = _get(db, clip_id)
+    if force or render_state(c) not in ("ready", "queued"):
+        enqueue_render(db, c)
+        db.commit()
+    return clip_out(c)
 
 
 @router.get("/clips/{clip_id}/preview")
 def preview(clip_id: str, db: Session = Depends(get_db)):
-    """Streams the source video (range requests supported). Per-clip proxies replace this in Phase 4."""
+    """Streams the source video (range requests supported) for the browser preview."""
     c = _get(db, clip_id)
     src = (c.project.media or {}).get("source")
     if not src or not (path := storage.resolve(src)).exists():
@@ -95,7 +103,14 @@ def preview(clip_id: str, db: Session = Depends(get_db)):
     return FileResponse(path, media_type=media_type)
 
 
+def export_name(c: Clip) -> str:
+    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", c.title).strip(" .")[:80] or "clip"
+    return f"{c.rank:02d} - {safe}.mp4"
+
+
 @router.get("/clips/{clip_id}/download")
 def download(clip_id: str, db: Session = Depends(get_db)):
-    _get(db, clip_id)
-    raise ApiError(404, "not_rendered", "This clip hasn't been rendered yet (Phase 4).")
+    c = _get(db, clip_id)
+    if render_state(c) != "ready" or not c.render_path or not (path := storage.resolve(c.render_path)).exists():
+        raise ApiError(409, "not_rendered", "Export this clip first. Its latest edits haven't been rendered yet.")
+    return FileResponse(path, media_type="video/mp4", filename=export_name(c))

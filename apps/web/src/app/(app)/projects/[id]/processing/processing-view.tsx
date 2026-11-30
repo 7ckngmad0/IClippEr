@@ -106,7 +106,7 @@ export function ProcessingView() {
             <div className="mt-5 flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/10 p-4 sm:flex-row sm:items-center">
               <Sparkles className="size-5 shrink-0 text-primary" />
               <div className="flex-1">
-                <p className="text-sm font-medium">{p.error.code === "llm_not_configured" ? "Almost there: add an AI key" : "Imported, waiting for the next phase"}</p>
+                <p className="text-sm font-medium">Almost there: add an AI key</p>
                 <p className="text-xs text-muted">{p.error.message}</p>
               </div>
               <Button variant="secondary" size="sm" loading={retry.isPending} onClick={() => retry.mutate(p.id)}>

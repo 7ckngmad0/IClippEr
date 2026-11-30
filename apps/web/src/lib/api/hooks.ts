@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type ClipPatch, type ClipSort, type CreateProjectInput, type Project } from ".";
+import { api, type Clip, type ClipPatch, type ClipSort, type CreateProjectInput, type Project } from ".";
 
 export const keys = {
   projects: ["projects"] as const,
@@ -11,6 +11,7 @@ export const keys = {
 };
 
 const isActive = (p?: Project) => p?.status === "queued" || p?.status === "processing";
+const isExporting = (c?: Clip) => c?.renderStatus === "queued" || c?.renderStatus === "rendering";
 
 export function useProjects() {
   return useQuery({
@@ -29,11 +30,32 @@ export function useProject(id: string) {
 }
 
 export function useClips(projectId: string, sort: ClipSort = "score", enabled = true) {
-  return useQuery({ queryKey: keys.clips(projectId, sort), queryFn: () => api.listClips(projectId, sort), enabled });
+  return useQuery({
+    queryKey: keys.clips(projectId, sort),
+    queryFn: () => api.listClips(projectId, sort),
+    enabled,
+    refetchInterval: (q) => (q.state.data?.some(isExporting) ? 1000 : false),
+  });
 }
 
 export function useClip(id: string) {
-  return useQuery({ queryKey: keys.clip(id), queryFn: () => api.getClip(id) });
+  return useQuery({
+    queryKey: keys.clip(id),
+    queryFn: () => api.getClip(id),
+    refetchInterval: (q) => (isExporting(q.state.data) ? 1000 : false),
+  });
+}
+
+export function useMusic() {
+  return useQuery({ queryKey: ["music"], queryFn: () => api.listMusic(), staleTime: 30_000 });
+}
+
+export function useRenderAll() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => api.renderAll(projectId),
+    onSuccess: (_, projectId) => qc.invalidateQueries({ queryKey: ["clips", projectId] }),
+  });
 }
 
 /** Backend status; doubles as a liveness check (errors when the API is down). */

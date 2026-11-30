@@ -10,6 +10,7 @@ import time
 from ..core import storage
 from . import queue
 from .pipeline import run_job
+from .render_job import run_render
 
 log = logging.getLogger("iclipper.worker")
 
@@ -25,14 +26,18 @@ class Worker:
         claimed = queue.claim()
         if not claimed:
             return False
-        job_id, project_id = claimed
+        job_id, project_id, kind, clip_id = claimed
         from ..core.db import session_scope
         from ..models import Job
 
         with session_scope() as db:
             attempt = db.get(Job, job_id).attempts
-        log.info("job %s: project %s (attempt %s)", job_id, project_id, attempt)
-        run_job(job_id, project_id, attempt)
+        if kind == "render" and clip_id:
+            log.info("job %s: render clip %s (attempt %s)", job_id, clip_id, attempt)
+            run_render(job_id, clip_id, attempt)
+        else:
+            log.info("job %s: project %s (attempt %s)", job_id, project_id, attempt)
+            run_job(job_id, project_id, attempt)
         return True
 
     def loop(self) -> None:

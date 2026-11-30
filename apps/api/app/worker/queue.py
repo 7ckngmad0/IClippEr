@@ -2,35 +2,57 @@
 
 from datetime import timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session
 
 from ..core.config import get_settings
 from ..core.db import session_scope
-from ..models import Job, utcnow
+from ..models import Clip, Job, utcnow
 
 
 def enqueue(db: Session, project_id: str) -> Job:
     """Queue processing for a project, reusing an existing queued/running job."""
-    existing = db.scalar(select(Job).where(Job.project_id == project_id, Job.status.in_(["queued", "running"])))
+    existing = db.scalar(select(Job).where(Job.project_id == project_id, Job.kind == "process", Job.status.in_(["queued", "running"])))
     if existing:
         return existing
-    job = Job(project_id=project_id)
+    job = Job(project_id=project_id, kind="process")
     db.add(job)
     return job
 
 
-def claim() -> tuple[int, str] | None:
-    """Atomically move the oldest queued job to running. Returns (job_id, project_id)."""
+def enqueue_render(db: Session, clip: Clip) -> Job:
+    """Queue an export of one clip. A render that's already running keeps going; the
+    queued one picks up any edits made since it started."""
+    clip.render_status, clip.render_progress, clip.render_error = "queued", 0.0, None
+    existing = db.scalar(select(Job).where(Job.clip_id == clip.id, Job.kind == "render", Job.status == "queued"))
+    if existing:
+        return existing
+    job = Job(project_id=clip.project_id, kind="render", clip_id=clip.id)
+    db.add(job)
+    return job
+
+
+def claim() -> tuple[int, str, str, str | None] | None:
+    """Atomically move the next queued job to running. Renders go first: they take
+    seconds, while processing a long video can take many minutes.
+
+    Returns (job_id, project_id, kind, clip_id).
+    """
     with session_scope() as db:
-        oldest = select(Job.id).where(Job.status == "queued").order_by(Job.id).limit(1).scalar_subquery()
+        nxt = (
+            select(Job.id)
+            .where(Job.status == "queued")
+            .order_by(case((Job.kind == "render", 0), else_=1), Job.id)
+            .limit(1)
+            .scalar_subquery()
+        )
         row = db.execute(
             update(Job)
-            .where(Job.id == oldest, Job.status == "queued")
+            .where(Job.id == nxt, Job.status == "queued")
             .values(status="running", attempts=Job.attempts + 1, heartbeat_at=utcnow())
-            .returning(Job.id, Job.project_id)
+            .returning(Job.id, Job.project_id, Job.kind, Job.clip_id)
         ).first()
-        return (row[0], row[1]) if row else None
+        return (row[0], row[1], row[2] or "process", row[3]) if row else None
 
 
 def heartbeat(job_id: int) -> None:

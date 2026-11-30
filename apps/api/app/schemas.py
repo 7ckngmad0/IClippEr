@@ -94,6 +94,8 @@ class ClipOut(Schema):
     words: list[dict[str, Any]]
     edit: dict[str, Any]
     render_status: str
+    render_progress: float = 0
+    render_error: str | None = None
     download_url: str | None = None
     preview_base: float
     preview_duration: float
@@ -141,3 +143,12 @@ class SystemStatus(Schema):
     worker: Literal["embedded", "external"]
     queued_jobs: int
     data_dir: str
+    render_encoder: str
+    caption_burn_in: bool
+    face_tracking: bool
+    music_dir: str
+
+
+class MusicTrack(Schema):
+    id: str
+    name: str

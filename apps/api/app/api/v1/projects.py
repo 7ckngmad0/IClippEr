@@ -1,6 +1,8 @@
+import tempfile
+import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -11,8 +13,9 @@ from ...core.errors import ApiError, not_found
 from ...models import Project, Upload, initial_stages
 from ...schemas import ClipOut, CreateProjectInput, ProjectOut, UploadSource
 from ...services import youtube
-from ...worker.queue import enqueue
-from .serializers import clip_out, project_out
+from ...worker.queue import enqueue, enqueue_render
+from .clips import export_name
+from .serializers import clip_out, project_out, render_state
 
 router = APIRouter()
 
@@ -94,6 +97,7 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     source_hash, upload_id = p.source_hash, p.upload_id
     db.delete(p)
     db.commit()
+    storage.remove_renders(project_id)
     if not db.scalar(select(Project.id).where(Project.source_hash == source_hash).limit(1)):
         storage.remove_media(source_hash)
     if upload_id and (up := db.get(Upload, upload_id)):
@@ -129,7 +133,29 @@ def list_clips(project_id: str, sort: str = "score", db: Session = Depends(get_d
     return [clip_out(c) for c in sorted(p.clips, key=_SORTS[sort])]
 
 
+@router.post("/projects/{project_id}/render", response_model=list[ClipOut], response_model_by_alias=True)
+def render_all(project_id: str, db: Session = Depends(get_db)):
+    """Queue exports for every clip that doesn't have an up-to-date one."""
+    p = _get(db, project_id)
+    for c in p.clips:
+        if render_state(c) not in ("ready", "queued", "rendering"):
+            enqueue_render(db, c)
+    db.commit()
+    return [clip_out(c) for c in sorted(p.clips, key=lambda c: c.rank)]
+
+
 @router.get("/projects/{project_id}/download.zip")
-def download_zip(project_id: str, db: Session = Depends(get_db)):
-    _get(db, project_id)
-    raise ApiError(501, "not_implemented", "ZIP export arrives with clip rendering in Phase 4.")
+def download_zip(project_id: str, background: BackgroundTasks, db: Session = Depends(get_db)):
+    p = _get(db, project_id)
+    ready = [c for c in sorted(p.clips, key=lambda c: c.rank) if render_state(c) == "ready" and c.render_path and storage.resolve(c.render_path).exists()]
+    if not ready:
+        raise ApiError(409, "not_rendered", "No exported clips yet. Export them first.")
+    # MP4s are already compressed, so store them as-is: fast even for big batches.
+    tmp = Path(tempfile.mkstemp(suffix=".zip", dir=storage.tmp_root())[1])
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+        for c in ready:
+            z.write(storage.resolve(c.render_path), export_name(c))
+        z.writestr("captions.txt", "\n\n".join(f"{export_name(c)}\n{c.caption}\n{' '.join(c.hashtags)}" for c in ready))
+    background.add_task(tmp.unlink, missing_ok=True)
+    name = "".join(ch for ch in p.title if ch.isalnum() or ch in " -_").strip()[:60] or "clips"
+    return FileResponse(tmp, media_type="application/zip", filename=f"{name}.zip")

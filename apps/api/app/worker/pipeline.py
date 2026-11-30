@@ -213,7 +213,7 @@ def build_clip(project_id: str, c: dict, words: list[dict], settings: dict, dura
         hook_line=c["hook_line"],
         words=detect_svc.clip_words(words, c["start"], c["end"]),
         edit=default_edit(settings, c["start"], c["end"]),
-        # Until per-clip preview proxies exist (Phase 4) the preview streams the source file.
+        # The preview streams the source file itself, so the whole video is the preview window.
         preview_base=0.0,
         preview_duration=duration,
     )
@@ -247,7 +247,8 @@ def detect(ctx: Ctx) -> None:
 
 
 def reframe(ctx: Ctx) -> str:
-    ctx.set_stage("reframe", detail="Speaker tracking arrives with rendering in Phase 4")
+    # Framing is worked out per clip at export time, from the clip's own trim and aspect ratio.
+    ctx.set_stage("reframe", detail="Each clip is reframed when you export it")
     return "skipped"
 
 

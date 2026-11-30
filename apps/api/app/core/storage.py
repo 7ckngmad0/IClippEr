@@ -4,8 +4,12 @@
     media/<source_hash>/source.<ext>  imported source (shared by projects with the same hash)
     media/<source_hash>/audio.wav     16 kHz mono audio for transcription
     media/<source_hash>/thumb.jpg     poster frame
+    renders/<project_id>/<clip_id>.mp4  exported clips
+    music/                            your own background tracks (any mp3/m4a/wav/ogg/flac)
+    tmp/                              scratch space for renders, cleared automatically
 """
 
+import os
 import shutil
 import time
 from pathlib import Path
@@ -41,10 +45,59 @@ def rel(path: Path) -> str:
 
 
 def resolve(relative: str) -> Path:
-    p = (data_dir() / relative).resolve()
-    if data_dir().resolve() not in p.parents:
+    # Normalize ".." without following symlinks, so a media folder linked to another
+    # drive still works while paths can't climb out of the data folder.
+    root = Path(os.path.abspath(data_dir()))
+    p = Path(os.path.abspath(root / relative))
+    if root not in p.parents:
         raise ValueError("path escapes data dir")
     return p
+
+
+def renders_dir(project_id: str) -> Path:
+    d = data_dir() / "renders" / project_id
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def music_dir() -> Path:
+    d = data_dir() / "music"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+MUSIC_EXT = {".mp3", ".m4a", ".aac", ".wav", ".ogg", ".flac", ".opus"}
+
+
+def music_tracks() -> list[Path]:
+    return sorted((p for p in music_dir().iterdir() if p.is_file() and p.suffix.lower() in MUSIC_EXT), key=lambda p: p.name.lower())
+
+
+def music_track(track_id: str) -> Path | None:
+    """A track by file name; never resolves outside the music folder."""
+    return next((p for p in music_tracks() if p.name == track_id), None)
+
+
+def tmp_root() -> Path:
+    d = data_dir() / "tmp"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def clear_tmp() -> None:
+    """Leftovers from renders that were interrupted by a restart."""
+    shutil.rmtree(data_dir() / "tmp", ignore_errors=True)
+
+
+def tmp_dir(name: str) -> Path:
+    d = tmp_root() / name
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    return d
+
+
+def remove_renders(project_id: str) -> None:
+    shutil.rmtree(data_dir() / "renders" / project_id, ignore_errors=True)
 
 
 def remove_media(source_hash: str) -> None:

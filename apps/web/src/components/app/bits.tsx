@@ -155,8 +155,8 @@ export function DemoBanner({ className }: { className?: string }) {
     <div className={cn("flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning", className)}>
       <FlaskConical className="size-3.5 shrink-0" />
       <span>
-        <b>Demo data.</b> The backend isn&apos;t connected yet (Phase 1), so projects, progress and clips are local samples. Set{" "}
-        <code className="font-mono">NEXT_PUBLIC_API_MODE=live</code> once the API is running.
+        <b>Demo data.</b> Projects, progress and clips here are local samples. Set{" "}
+        <code className="font-mono">NEXT_PUBLIC_API_MODE=live</code> to use your own API.
       </span>
     </div>
   );

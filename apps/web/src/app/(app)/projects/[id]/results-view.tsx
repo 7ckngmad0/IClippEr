@@ -13,7 +13,7 @@ import { Select } from "@/components/ui/controls";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from "@/components/ui/primitives";
 import { CATEGORY_LABEL, EmptyState, EnergyChart, ScoreRing, StatusBadge, VideoThumb } from "@/components/app/bits";
 import { ClipPlayer } from "@/components/app/clip-player";
-import { copyText, downloadZip, useDownloadClip, useRegenerateClip } from "@/components/app/clip-actions";
+import { copyText, exportLabel, isExporting, useDownloadAll, useDownloadClip, useRegenerateClip, zipLabel } from "@/components/app/clip-actions";
 
 const SORTS: { value: ClipSort; label: string }[] = [
   { value: "score", label: "Highest engagement" },
@@ -117,13 +117,14 @@ function ClipRow({ clip, selected, onSelect, projectId }: { clip: Clip; selected
               <Pencil /> Edit
             </Link>
           </Button>
-          <Button size="sm" variant="secondary" loading={dl.pending} onClick={() => dl.download(clip)}>
-            <Download /> {clip.renderStatus === "ready" ? "Download" : "Export"}
+          <Button size="sm" variant="secondary" loading={dl.pending || isExporting(clip)} onClick={() => dl.download(clip)}>
+            {!isExporting(clip) && <Download />} {exportLabel(clip)}
           </Button>
           <Button size="sm" variant="ghost" loading={regen.pending} onClick={() => regen.regenerate(clip)}>
             <RefreshCw /> Regenerate
           </Button>
         </div>
+        {clip.renderStatus === "failed" && clip.renderError && <p className="mt-2 text-xs text-danger">Export failed: {clip.renderError}</p>}
       </div>
     </motion.div>
   );
@@ -136,6 +137,7 @@ export function ResultsView() {
   const { data: p, error, isLoading } = useProject(id);
   const { data: clips, isLoading: clipsLoading } = useClips(id, sort, p?.status === "completed");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const all = useDownloadAll();
 
   useEffect(() => {
     if (p && p.status !== "completed") router.replace(`/projects/${id}/processing`);
@@ -187,8 +189,13 @@ export function ResultsView() {
           </div>
         </div>
         <div className="flex gap-2 sm:flex-col">
-          <Button variant="secondary" onClick={() => downloadZip(p.id)}>
-            <ArchiveRestore /> Download all (ZIP)
+          <Button
+            variant="secondary"
+            disabled={!clips?.length}
+            loading={all.pending || !!clips?.some(isExporting)}
+            onClick={() => all.run(p.id, clips ?? [])}
+          >
+            {!clips?.some(isExporting) && <ArchiveRestore />} {zipLabel(clips ?? [])}
           </Button>
         </div>
       </div>

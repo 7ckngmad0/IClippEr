@@ -134,12 +134,14 @@ export interface Clip {
   hookLine: string;
   words: Word[];
   edit: ClipEditState;
+  /** "ready" only while the exported MP4 still matches the current edits. */
   renderStatus: "none" | "queued" | "rendering" | "ready" | "failed";
+  renderProgress: number; // 0..1 while rendering
+  renderError?: string | null;
   downloadUrl?: string | null;
   /**
-   * Each clip has a padded low-res preview proxy so the studio never streams the
-   * full source. `previewBase` is the source second where that proxy begins and
-   * `previewDuration` its length; trims are limited to this window.
+   * The preview media and where it starts in the source. Today the preview streams
+   * the source itself (previewBase 0); trims are limited to this window.
    */
   previewBase: number;
   previewDuration: number;
@@ -187,10 +189,19 @@ export interface SystemStatus {
   worker: "embedded" | "external";
   queuedJobs: number;
   dataDir: string;
+  renderEncoder: string; // "h264_nvenc" | "libx264" | "none"
+  captionBurnIn: boolean;
+  faceTracking: boolean;
+  musicDir: string;
+}
+
+export interface MusicTrack {
+  id: string;
+  name: string;
 }
 
 /** Error codes that mean "waiting on setup", not a real failure. Continue resumes the project. */
-export const SETUP_ERROR_CODES = ["not_implemented", "llm_not_configured"];
+export const SETUP_ERROR_CODES = ["llm_not_configured"];
 
 export class ApiError extends Error {
   constructor(

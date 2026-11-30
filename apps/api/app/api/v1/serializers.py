@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 from ...models import Clip, Project
 from ...schemas import ClipOut, ProjectOut
+from ...services.render import render_hash
 
 
 def _utc(dt: datetime) -> datetime:
@@ -35,5 +36,15 @@ def project_out(p: Project) -> ProjectOut:
     )
 
 
+def render_state(c: Clip) -> str:
+    """"ready" only while the exported file still matches the clip's current edits."""
+    if c.render_status == "ready" and c.render_hash != render_hash(c.edit, c.words, c.start, c.end):
+        return "none"
+    return c.render_status or "none"
+
+
 def clip_out(c: Clip) -> ClipOut:
-    return ClipOut.model_validate(c)
+    out = ClipOut.model_validate(c)
+    out.render_status = render_state(c)
+    out.download_url = f"/api/v1/clips/{c.id}/download" if out.render_status == "ready" else None
+    return out

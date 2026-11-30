@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, TRIM_PAD, type AspectRatio, type Clip, type ClipEditState } from "@/lib/api";
-import { useClip, useClips, useUpdateClip } from "@/lib/api/hooks";
+import { useClip, useClips, useMusic, useSystem, useUpdateClip } from "@/lib/api/hooks";
 import { CAPTION_FONTS } from "@/lib/caption-fonts";
 import { CAPTION_STYLES, getCaptionStyle } from "@/lib/caption-styles";
 import { cn, formatDuration, formatTimestamp } from "@/lib/utils";
@@ -16,17 +16,9 @@ import { EmptyState, ScoreRing } from "@/components/app/bits";
 import { groupWords } from "@/components/app/caption-overlay";
 import { ClipPlayer, type ClipPlayerHandle } from "@/components/app/clip-player";
 import { Timeline } from "@/components/app/timeline";
-import { useDownloadClip, useRegenerateClip } from "@/components/app/clip-actions";
+import { exportLabel, isExporting, useDownloadClip, useRegenerateClip } from "@/components/app/clip-actions";
 
 const COLORS = ["#ffffff", "#facc15", "#22d3ee", "#4ade80", "#f472b6", "#a78bfa", "#fb923c"];
-// Licensed library tracks are served by the backend (Phase 5); ids are stable.
-const MUSIC = [
-  { value: "none", label: "No music" },
-  { value: "lofi-chill", label: "Lo-fi chill" },
-  { value: "hype-trap", label: "Hype trap" },
-  { value: "upbeat-pop", label: "Upbeat pop" },
-  { value: "cinematic", label: "Cinematic tension" },
-];
 
 function Row({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
@@ -125,6 +117,8 @@ function StudioEditor({ clip, projectId, siblings }: { clip: Clip; projectId: st
   const { mutate: saveClip } = useUpdateClip();
   const dl = useDownloadClip();
   const regen = useRegenerateClip();
+  const { data: tracks } = useMusic();
+  const { data: system } = useSystem();
   const player = useRef<ClipPlayerHandle>(null);
 
   const [edit, setEdit] = useState<ClipEditState>(clip.edit);
@@ -137,18 +131,36 @@ function StudioEditor({ clip, projectId, siblings }: { clip: Clip; projectId: st
     setSaveState("dirty");
   }, []);
 
+  const patch = useCallback(
+    () => ({ edit, title: meta.title, caption: meta.caption, hashtags: meta.hashtags.split(/\s+/).filter(Boolean) }),
+    [edit, meta],
+  );
+
   // Debounced autosave.
   useEffect(() => {
     if (saveState !== "dirty") return;
     const t = setTimeout(() => {
       setSaveState("saving");
-      saveClip(
-        { id: clip.id, patch: { edit, title: meta.title, caption: meta.caption, hashtags: meta.hashtags.split(/\s+/).filter(Boolean) } },
-        { onSuccess: () => setSaveState("saved"), onError: () => setSaveState("error") },
-      );
+      saveClip({ id: clip.id, patch: patch() }, { onSuccess: () => setSaveState("saved"), onError: () => setSaveState("error") });
     }, 800);
     return () => clearTimeout(t);
-  }, [saveState, edit, meta, clip.id, saveClip]);
+  }, [saveState, patch, clip.id, saveClip]);
+
+  // Export what's on screen: save pending edits first, then render.
+  const exportClip = () => {
+    if (saveState === "saved") return dl.download(clip);
+    setSaveState("saving");
+    saveClip(
+      { id: clip.id, patch: patch() },
+      {
+        onSuccess: (saved) => {
+          setSaveState("saved");
+          dl.download(saved);
+        },
+        onError: () => setSaveState("error"),
+      },
+    );
+  };
 
   // Space toggles playback (outside text inputs).
   useEffect(() => {
@@ -208,11 +220,14 @@ function StudioEditor({ clip, projectId, siblings }: { clip: Clip; projectId: st
           <Button variant="ghost" size="sm" loading={regen.pending} onClick={() => regen.regenerate(clip)}>
             <RefreshCw /> Regenerate
           </Button>
-          <Button size="sm" loading={dl.pending} onClick={() => dl.download(clip)}>
-            <Download /> Export
+          <Button size="sm" loading={dl.pending || isExporting(clip)} onClick={exportClip}>
+            {!isExporting(clip) && <Download />} {exportLabel(clip)}
           </Button>
         </div>
       </div>
+      {clip.renderStatus === "failed" && clip.renderError && (
+        <p className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">Export failed: {clip.renderError}</p>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[220px_1fr_360px] lg:grid-cols-[1fr_340px]">
         {/* clip rail */}
@@ -349,7 +364,7 @@ function StudioEditor({ clip, projectId, siblings }: { clip: Clip; projectId: st
                 <Label>Highlight color</Label>
                 <Swatches label="Highlight color" value={edit.highlightColor} onChange={(c) => update({ highlightColor: c })} />
               </div>
-              <Row label="Emojis" hint="Adds emoji to key words">
+              <Row label="Emojis" hint="Shows in the preview; not burned into exports yet">
                 <Switch checked={edit.emojis} onCheckedChange={(v) => update({ emojis: v })} aria-label="Emojis" />
               </Row>
               <div className="space-y-2">
@@ -410,8 +425,17 @@ function StudioEditor({ clip, projectId, siblings }: { clip: Clip; projectId: st
               </Row>
               <div className="space-y-1.5">
                 <Label>Background music</Label>
-                <Select aria-label="Background music" value={edit.musicTrackId ?? "none"} onValueChange={(v) => update({ musicTrackId: v === "none" ? null : v })} options={MUSIC} />
-                <p className="text-xs text-subtle">Royalty-free library tracks are mixed in at export.</p>
+                <Select
+                  aria-label="Background music"
+                  value={edit.musicTrackId ?? "none"}
+                  onValueChange={(v) => update({ musicTrackId: v === "none" ? null : v })}
+                  options={[{ value: "none", label: "No music" }, ...(tracks ?? []).map((t) => ({ value: t.id, label: t.name }))]}
+                />
+                <p className="text-xs text-subtle">
+                  {tracks?.length
+                    ? "Mixed under the voice in the export. The preview plays without it."
+                    : `Put audio files (MP3, M4A, WAV…) in ${system?.musicDir ?? "storage/music"} and they show up here.`}
+                </p>
               </div>
               {edit.musicTrackId && (
                 <div>
@@ -433,7 +457,7 @@ function StudioEditor({ clip, projectId, siblings }: { clip: Clip; projectId: st
               </Row>
               <div className="rounded-xl border border-dashed border-border p-4 text-xs text-muted">
                 <p className="font-medium text-foreground">Logo, intro &amp; outro</p>
-                <p className="mt-1">Your own logo watermark and intro/outro cards are added with export rendering in Phase 5.</p>
+                <p className="mt-1">Your own logo and intro/outro cards aren&apos;t supported yet.</p>
               </div>
             </TabsContent>
 

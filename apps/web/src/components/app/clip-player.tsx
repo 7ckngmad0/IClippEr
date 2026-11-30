@@ -15,8 +15,8 @@ export interface ClipPlayerHandle {
 const RATIO: Record<AspectRatio, number> = { "9:16": 9 / 16, "16:9": 16 / 9, "1:1": 1 };
 
 /**
- * Plays the clip's preview proxy, looping over the trim range and overlaying
- * captions, progress bar and watermark as the export will render them.
+ * Plays the clip's preview, looping over the trim range and overlaying captions,
+ * progress bar and watermark the way the export draws them.
  */
 export function ClipPlayer({
   clip,

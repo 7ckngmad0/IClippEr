@@ -6,8 +6,8 @@ import type { ClipEditState, Word } from "@/lib/api";
 import { captionFontStack, captionFontVars } from "@/lib/caption-fonts";
 import { getCaptionStyle } from "@/lib/caption-styles";
 
-// Keyword → emoji map for the optional emoji captions. The backend uses the same
-// table, with LLM-suggested emoji taking precedence once available (Phase 5).
+// Keyword → emoji map for the optional emoji captions (preview only for now:
+// libass can't draw colour emoji, so exports leave them out).
 const EMOJI: Record<string, string> = {
   no: "😱", way: "🤯", done: "😤", money: "💰", dollars: "💸", million: "💸", laugh: "😂", cat: "🐱",
   fire: "🔥", win: "🏆", diamond: "💎", trap: "⚠️", love: "❤️", crazy: "🤪", die: "💀", kills: "💀",

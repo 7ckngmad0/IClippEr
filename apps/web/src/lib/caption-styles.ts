@@ -1,5 +1,5 @@
-// Caption style presets. The backend ASS renderer (Phase 5) reads the same ids
-// and fields, so the browser preview and the burned-in export stay in sync.
+// Caption style presets. apps/api/app/services/captions.py has the same ids and
+// values, so the browser preview and the burned-in export match. Change both together.
 
 export type CaptionAnimation = "pop" | "karaoke" | "box" | "bounce" | "fade" | "none";
 

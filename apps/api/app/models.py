@@ -63,12 +63,17 @@ class Project(Base):
 
 
 class Job(Base):
-    """Durable queue entry. The worker claims queued jobs atomically."""
+    """Durable queue entry. The worker claims queued jobs atomically.
+
+    kind="process" runs the analysis pipeline for a project; kind="render" exports one clip.
+    """
 
     __tablename__ = "jobs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String, default="process", server_default="process")
+    clip_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     status: Mapped[str] = mapped_column(String, default="queued", index=True)  # queued|running|done|failed
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -95,7 +100,11 @@ class Clip(Base):
     hook_line: Mapped[str] = mapped_column(Text, default="")
     words: Mapped[list] = mapped_column(JSON, default=list)
     edit: Mapped[dict] = mapped_column(JSON, default=dict)
-    render_status: Mapped[str] = mapped_column(String, default="none")
+    render_status: Mapped[str] = mapped_column(String, default="none")  # none|queued|rendering|ready|failed
+    render_progress: Mapped[float] = mapped_column(Float, default=0, server_default="0")
+    render_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    render_path: Mapped[str | None] = mapped_column(String, nullable=True)  # relative to data_dir
+    render_hash: Mapped[str | None] = mapped_column(String, nullable=True)  # edit state the file was made from
     preview_base: Mapped[float] = mapped_column(Float, default=0)
     preview_duration: Mapped[float] = mapped_column(Float, default=0)
 

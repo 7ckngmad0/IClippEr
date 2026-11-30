@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from ...core import media
+from ...core import media, storage
 from ...core.config import get_settings
 from ...core.db import get_db
-from ...schemas import SystemStatus, YouTubeValidateInput, YouTubeValidation
-from ...services import llm, youtube
+from ...schemas import MusicTrack, SystemStatus, YouTubeValidateInput, YouTubeValidation
+from ...services import llm, reframe, youtube
 from ...worker.queue import queued_count
 
 router = APIRouter()
@@ -34,7 +34,17 @@ def system(db: Session = Depends(get_db)):
         worker="embedded" if s.embedded_worker else "external",
         queued_jobs=queued_count(db),
         data_dir=str(s.data_dir),
+        render_encoder=media.video_encoder(s.render_encoder) if path else "none",
+        caption_burn_in=bool(path) and media.has_libass(),
+        face_tracking=reframe.available(),
+        music_dir=str(storage.music_dir()),
     )
+
+
+@router.get("/music", response_model=list[MusicTrack], response_model_by_alias=True)
+def music():
+    """Background tracks: whatever audio files are in storage/music."""
+    return [MusicTrack(id=p.name, name=p.stem.replace("_", " ").replace("-", " ")) for p in storage.music_tracks()]
 
 
 @router.post("/sources/youtube/validate", response_model=YouTubeValidation, response_model_by_alias=True)

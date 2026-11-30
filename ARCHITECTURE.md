@@ -1,137 +1,102 @@
-# IClippEr — Architecture & Implementation Plan
+# How IClippEr is put together
 
-AI platform that turns long-form video (YouTube, streams, podcasts, uploads) into
-ranked, captioned, ready-to-post short clips.
-
-> **Personal mode.** IClippEr currently runs as a single-user tool on your own
-> machine. There are no accounts, subscriptions or usage limits, and the API
-> listens on `127.0.0.1` only. Multi-user accounts and billing are deferred
-> (see §7) until the core clipping works well.
-
-## 1. System overview
+This is a single-user tool that runs on one machine. The API only binds to 127.0.0.1, there are no accounts, and every file lives in a local folder. If I ever share it, that changes (see the end).
 
 ```
-┌────────────────────┐  /api/* (Next rewrite)  ┌──────────────────────────────────┐
-│  apps/web          │ ──────────────────────▶ │  apps/api (FastAPI, 127.0.0.1)   │
-│  Next.js 16 + React│ ◀── JSON, 1 s polling ─ │  projects, clips, uploads        │
-│  Tailwind, Radix   │ ── uploads (direct) ──▶ │  + embedded worker thread        │
-└────────────────────┘                         └───────┬───────────────┬──────────┘
-                                                       │               │
-                                        ┌──────────────▼───┐   ┌───────▼───────────────┐
-                                        │ SQLite (WAL)     │   │ storage/              │
-                                        │ projects, clips, │   │ uploads/, media/<hash>│
-                                        │ jobs (the queue) │   │ source, audio, thumb  │
-                                        └──────────────────┘   └───────────────────────┘
-External: YouTube Data API v3 / oEmbed · yt-dlp (opt-in) · Anthropic Claude (Phase 3) ·
-faster-whisper (Phase 3) · FFmpeg (system or bundled via imageio-ffmpeg)
+┌──────────────────────┐  /api/* (Next rewrite)   ┌──────────────────────────────────┐
+│  apps/web            │ ───────────────────────▶ │  apps/api (FastAPI, 127.0.0.1)   │
+│  Next.js 16, React 19│ ◀── JSON, 1 s polling ── │  projects, clips, uploads,       │
+│  Tailwind, Radix     │ ── uploads (direct) ───▶ │  exports + an embedded worker    │
+└──────────────────────┘                          └──────┬────────────────┬──────────┘
+                                                         │                │
+                                          ┌──────────────▼───┐   ┌────────▼──────────────┐
+                                          │ SQLite (WAL)     │   │ storage/              │
+                                          │ projects, clips, │   │ media/<hash>/         │
+                                          │ jobs (the queue) │   │ renders/<project>/    │
+                                          └──────────────────┘   │ music/, uploads/, tmp/│
+                                                                 └───────────────────────┘
 ```
 
-### Why this stack
-| Layer | Choice | Why |
-|---|---|---|
-| Frontend | Next.js 16 App Router, TypeScript, Tailwind v4, Radix (shadcn-style components), Framer Motion, TanStack Query | Requested stack. TanStack Query polls job progress every second while a project is active, which is plenty on localhost. |
-| API | **FastAPI (Python)** instead of Next API routes | The media and AI tooling (faster-whisper, OpenCV/MediaPipe, librosa, PySceneDetect) is Python-native, so the API and worker share models and code. |
-| Jobs | Database-backed queue (`jobs` table, atomic claim, heartbeats) and a worker thread or process | Expensive work never runs inside a request. No Redis to install; durable status, retries and stale-job recovery all live in the DB. Celery/Redis can replace it if this ever scales out. |
-| DB | SQLite (WAL) via SQLAlchemy 2 | Zero setup for one machine. JSON columns hold stages, probe info and clip data. `DATABASE_URL` switches to Postgres. |
-| Storage | Local filesystem behind a `Storage` interface (S3-compatible driver later) | Simple on one machine; the interface keeps a move to S3/R2 a config change. |
-| STT | faster-whisper (word timestamps) by default; pluggable hosted provider | Word-level timing drives the cut points and the karaoke captions. |
-| LLM | Pluggable: Gemini (free tier, default), Anthropic Claude, or local Ollama | Schema-constrained JSON from any of them through one `complete_json` interface; you can switch providers with `LLM_PROVIDER`. |
-| Vision | MediaPipe face detection + tracking | Speaker-aware 9:16 reframing. |
-| Rendering | FFmpeg; captions as ASS subtitles (`\k` karaoke tags) burned in | Accurate word-by-word highlighting, fonts and positioning in a single encode pass. |
+## Why these pieces
 
-## 2. Repository layout
+- **FastAPI instead of Next.js API routes.** Whisper, OpenCV and the rest of the media tooling are Python, so the backend is too. The web app just proxies `/api/*` to it.
+- **A jobs table instead of Redis or Celery.** One machine, one worker. Jobs are claimed atomically, send heartbeats, and get requeued if the worker dies. Nothing extra to install.
+- **SQLite.** Zero setup. `DATABASE_URL` can point at Postgres if that's ever needed. New columns are added on startup by a small migration in `core/db.py`, so an old database keeps working after an update.
+- **faster-whisper** for transcription. Word-level timestamps are what everything else is built on.
+- **Any of three LLMs** behind one `complete_json(system, prompt, schema)` call (`services/llm.py`): Gemini, Claude or Ollama. All of them return JSON that matches a schema.
+- **FFmpeg + libass** for exports. Captions, watermark and progress bar are all one ASS subtitle file, so a single encode pass draws everything.
+
+## Layout
 
 ```
-IClippEr/
-├─ ARCHITECTURE.md
-├─ README.md
-├─ .env.example                 # every key, with where to obtain it
-├─ docker-compose.yml           # postgres, redis, minio (Phase 2)
-├─ apps/
-│  ├─ web/                      # Next.js frontend
-│  │  └─ src/
-│  │     ├─ app/
-│  │     │  └─ (app)/           # dashboard, import, projects, processing, results, studio, settings
-│  │     ├─ components/ui/      # design-system primitives
-│  │     ├─ components/app/     # product components (clip card, timeline, caption preview…)
-│  │     └─ lib/api/            # typed API client + contract types (+ Phase-1 demo adapter)
-│  └─ api/                      # FastAPI + workers (Phase 2+)
-│     └─ app/
-│        ├─ api/v1/             # routers: sources, uploads, projects, clips, renders
-│        ├─ core/               # config, security, db, storage
-│        ├─ models/ schemas/
-│        ├─ services/           # youtube, transcription, analysis, detection, render, captions
-│        └─ workers/            # celery app + pipeline tasks
+apps/
+├─ web/src/
+│  ├─ app/(app)/          dashboard, import, projects, processing, results, studio, settings
+│  ├─ components/app/     clip player, caption overlay, timeline, clip actions
+│  ├─ components/ui/      buttons, inputs, tabs and other primitives
+│  └─ lib/                API client + types, demo data, caption styles and fonts
+└─ api/
+   ├─ app/
+   │  ├─ api/v1/          routes: system, uploads, projects, clips
+   │  ├─ core/            config, database, storage paths, FFmpeg helpers
+   │  ├─ services/        youtube, transcribe, signals, detect, llm, captions, reframe, render
+   │  ├─ worker/          queue, pipeline, render jobs, the worker loop
+   │  └─ assets/          bundled caption fonts (OFL) and the YuNet face model
+   └─ tests/
 ```
 
-## 3. Processing pipeline (worker)
+## Processing a video
 
-Each stage is idempotent and checkpointed, so a retry resumes from the last finished stage.
+`worker/pipeline.py` runs these stages in order. Each one records when it's done, so a retry picks up where it failed instead of starting over. Media, transcripts and signals are cached per source (YouTube id or file hash), so importing the same video twice is almost instant.
 
-1. **Ingest**: validate the source, fetch metadata, store the media (see §4). Projects are deduped by `sha256(source)` (YouTube id or file hash), so cached transcripts and analysis are reused.
-2. **Prepare**: FFmpeg probe, extract 16 kHz mono WAV, generate a proxy MP4 for preview.
-3. **Transcribe**: word-level timestamps, speaker diarization where available, language detection.
-4. **Signal analysis** over the *entire* video:
-   - audio: RMS loudness envelope, spectral flux, pitch variance, laughter/cheer detection, silence map
-   - visual: scene cuts (PySceneDetect), motion intensity, face presence and positions
-   - text: speech rate, exclamations, questions, sentiment shifts
-5. **Moment detection** (two-pass, category-aware):
-   - *Pass A, candidate mining*: the transcript is chunked into overlapping windows (about 8 min, 1 min overlap) annotated with signal peaks. The LLM proposes candidates per window using a category playbook (gaming: fails, clutches, rage; podcast: hot takes, advice, revelations; …), so long videos are covered start to finish.
-   - *Pass B, global ranking*: candidates are deduped, then the LLM scores each on hook strength, emotional intensity, standalone context, payoff, novelty and shareability (0–100, with rubric). The score is blended with the signal score and boundaries are snapped to sentence ends and silence gaps.
-   - The output per clip has title, start/end, description, score, reason, caption and hashtags.
-6. **Reframe**: face tracks are smoothed (Kalman/EMA) into a crop path for 9:16 and 1:1.
-7. **Render**: FFmpeg crop path, ASS captions, progress bar, watermark, loudnorm (EBU R128), intro/outro, music bed.
-8. **Publish**: upload renders and thumbnails, mark the job done, push the final progress event.
+1. **ingest**: move the upload into place or download it, then check it has audio and is between 30 seconds and `MAX_SOURCE_HOURS` long.
+2. **prepare**: extract 16 kHz mono audio and grab a thumbnail.
+3. **transcribe**: Whisper in 30-minute chunks, cut at the quietest point near each boundary so no word gets split.
+4. **analyze**: loudness every half second, loud peaks, silences, words per minute and scene cuts over the whole video.
+5. **detect**: the two AI passes.
+   - Mining: the transcript goes out in 20-minute windows that overlap by 90 seconds, with loud lines marked `!` or `!!`. The prompt includes a playbook for the content type (gaming, podcast, comedy, education, reaction, storytelling; detected automatically unless you pick one).
+   - Ranking: every candidate is scored together on hook, emotion, standalone, payoff, novelty and shareability. Boundaries snap to whole sentences. The final score is 85% the AI's rubric and 15% how loud and energetic the moment measured, and anything under `LLM_MIN_SCORE` is dropped.
+6. **reframe**: nothing happens here anymore. Framing depends on each clip's trim and aspect ratio, so it's done at export.
 
-## 4. YouTube ingestion & compliance
+## Exporting a clip
 
-- The URL is parsed and validated (watch, youtu.be, shorts, live, embed).
-- Metadata comes from the **YouTube Data API v3** `videos.list`: title, duration, thumbnails, `status.privacyStatus`, `contentDetails.regionRestriction`, live status and license.
-- Private, unavailable, age-restricted, live-in-progress and over-quota videos are rejected with a specific message.
-- **Media access is not assumed.** YouTube's Terms of Service don't allow downloading content unless YouTube offers it or the rights holder authorizes it. IClippEr therefore offers:
-  1. **Authorized upload** (primary path). The user uploads the source file, for example their own export from YouTube Studio. The UI pre-links the YouTube metadata.
-  2. **Owner verification**. You connect your channel with Google OAuth, and fetch is allowed only when `video.channelId` matches your channel.
-  3. **Manual fetch switch** (`YOUTUBE_MEDIA_FETCH_ENABLED`, off by default) for content you own or are licensed to use.
+Exports are their own jobs (`kind="render"`) and they jump ahead of processing jobs in the queue, so a 30-second export doesn't wait behind a two-hour video being analyzed.
 
-## 5. Data model (core)
+- **Reframe** (`services/reframe.py`): frames are sampled 5 times a second and faces are found with YuNet. Each face gets a "talking" score from how much its mouth area changes between samples, so the crop follows whoever is speaking instead of whoever has the biggest face. The camera holds still for small moves, pans gently when the subject drifts, and cuts when the shot switches to another person for longer than about 0.8 s. FFmpeg's `sendcmd` moves the crop window over time.
+- **Captions** (`services/captions.py`): builds an ASS file that copies the browser preview: same style presets, same word grouping, same positions, same fonts (bundled in `assets/fonts`). If you change a style in `caption-styles.ts`, change it in `captions.py` too.
+- **Audio**: volume, optional music from `storage/music`, then two-pass loudness normalization to -14 LUFS with a -1.5 dB true-peak ceiling, and tiny fades so cuts don't click.
+- **Encoding**: NVENC when the GPU can do it, x264 (`veryfast`, CRF 20) otherwise.
 
-`projects(source_type, source_ref, source_hash, title, duration, status, settings JSONB)` ·
-`jobs(project, stage, status, progress, attempts, error)` · `transcripts(project, words JSONB, language)` ·
-`analyses(project, signals JSONB, summary)` · `clips(project, start, end, title, description, score, scores JSONB, reason, caption, hashtags, category_tags, edit_state JSONB)` ·
-`renders(clip, aspect, status, storage_key, settings_hash)`
+Each export stores a hash of the edit state it was made from. Change anything in the studio and the export counts as outdated until you render it again.
 
-Single-user: no owner columns yet. If accounts are added later, an `owner_id` column goes on `projects` and every query gets scoped by it.
+## YouTube
 
-## 6. API contract (v1, abridged)
+Links are parsed and checked with the YouTube Data API (privacy, live status, region locks, duration), or with oEmbed when there's no key. Downloading is off by default because YouTube's terms only allow it for content you own or have permission to use, so the normal path is uploading your own copy and keeping the YouTube metadata. `YOUTUBE_MEDIA_FETCH_ENABLED=true` turns on direct downloads for your own videos.
+
+## API
 
 ```
-POST /sources/youtube/validate      {url} → metadata + processable + reasons
-POST /uploads                       multipart, streamed to disk + sha256 (direct from browser, CORS: localhost only)
-GET  /system  /health               backend capabilities for Settings
-POST /projects                      {source, settings} → project (enqueues job)
-GET  /projects | /projects/{id}     GET /projects/{id}/thumbnail
-POST /projects/{id}/retry           DELETE /projects/{id}
-GET  /projects/{id}/clips?sort=     PATCH /clips/{id} (trim, crop, captions, style)
-POST /clips/{id}/regenerate         POST /clips/{id}/render → render job
-GET  /renders/{id}/download         GET /projects/{id}/download.zip
+GET  /health  /system  /music
+POST /sources/youtube/validate
+POST /uploads                          multipart, streamed to disk with a sha256
+POST /projects                         GET /projects, /projects/{id}, /projects/{id}/thumbnail
+POST /projects/{id}/retry              DELETE /projects/{id}
+POST /projects/{id}/render             export every clip that isn't up to date
+GET  /projects/{id}/download.zip       all finished exports plus captions.txt
+GET  /projects/{id}/clips?sort=        GET/PATCH /clips/{id}
+POST /clips/{id}/regenerate            POST /clips/{id}/render[?force=true]
+GET  /clips/{id}/preview               GET /clips/{id}/download
 ```
-The TypeScript mirror of these types lives in `apps/web/src/lib/api/types.ts`.
 
-## 7. Accounts & billing (deferred)
+`apps/web/src/lib/api/types.ts` mirrors the response shapes.
 
-Not built while IClippEr is a personal tool. If it's ever shared, the plan is:
-cookie-session auth (plus Google sign-in), an `owner_id` on every project, a
-server-side auth check in `proxy.ts`, Stripe Checkout + webhooks for plans,
-and limits enforced when jobs are queued and renders start.
+## Still to do
 
-## 8. Delivery phases
+- Emoji in exports (libass can't draw colour emoji; would need to render them as images and overlay them).
+- Custom logo, intro and outro cards.
+- Small per-clip preview files, so the studio doesn't stream the full source and odd formats still preview.
+- Playwright tests for the web app.
 
-| Phase | Scope | Exit criteria |
-|---|---|---|
-| **1** ✅ | Full UI: dashboard, import, processing, results, studio, projects, settings. Typed API client with a clearly labelled demo adapter. | All pages navigable and responsive, `next build` passes. |
-| **2** ✅ | FastAPI, SQLite, local storage; YouTube validation and metadata; uploads; DB job queue; ingest + prepare stages with checkpoints. | Paste URL or upload, then a project appears and the job runs. |
-| **3** ✅ | Local Whisper transcription (GPU when available), signal analysis, two-pass LLM moment detection with pluggable provider (Gemini free tier default, Claude, Ollama). | Ranked clips with scores and reasons from a real video. |
-| 4 | FFmpeg rendering: cuts, reframing, loudnorm, watermark, ZIP export. | Downloadable MP4s. |
-| 5 | Studio wired to the backend: trim, crop path, caption editing, ASS animated caption styles, logo/intro/outro, re-render. | Edits are reflected in exports. |
-| 6 | Test suites (pytest, Playwright), long-video runs, temp-file cleanup, performance. | End-to-end green on real videos. |
-| later | Accounts, subscriptions and usage limits (§7), only if you decide to share it. | – |
+## If it ever gets shared
+
+Cookie sessions with Google sign-in, an `owner_id` on projects with every query scoped to it, an auth check in `proxy.ts`, and Stripe for plans with limits checked when jobs are queued. None of it is worth building for a tool only I use.

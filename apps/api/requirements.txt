@@ -10,6 +10,7 @@ numpy>=2.5
 faster-whisper>=1.2   # local transcription
 google-genai>=2.34    # LLM_PROVIDER=gemini
 anthropic>=2.3        # LLM_PROVIDER=anthropic
+opencv-python-headless>=5.1  # face tracking for auto-reframe
 # NVIDIA GPU transcription (optional; ~1 GB). Without these Whisper runs on the CPU.
 nvidia-cublas-cu12; platform_machine == "AMD64" or platform_machine == "x86_64"
 nvidia-cudnn-cu12>=9,<10; platform_machine == "AMD64" or platform_machine == "x86_64"

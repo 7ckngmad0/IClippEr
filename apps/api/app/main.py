@@ -18,6 +18,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(_: FastAPI):
     init_db()
     storage.cleanup_stale_uploads()
+    if get_settings().embedded_worker:
+        storage.clear_tmp()  # only the worker writes here, and it isn't running yet
     worker = Worker() if get_settings().embedded_worker else None
     if worker:
         worker.start()
@@ -26,7 +28,7 @@ async def lifespan(_: FastAPI):
         worker.stop()
 
 
-app = FastAPI(title="IClippEr API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="IClippEr API", version="0.4.0", lifespan=lifespan)
 install_error_handlers(app)
 # Large uploads go straight from the browser to the API (the Next.js dev proxy
 # isn't built for multi-GB bodies), so allow local web origins only.

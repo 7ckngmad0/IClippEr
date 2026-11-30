@@ -133,6 +133,24 @@ function SystemCard() {
               detail={s.llmReady ? `${s.llmLabel} (LLM_PROVIDER=${s.llmProvider})` : `${s.llmLabel}: API key missing. Add it to apps/api/.env and restart the API.`}
             />
             <StatusRow ok label="Transcription" detail={`Whisper runs locally (device: ${s.whisperDevice}; GPU used when available)`} />
+            <StatusRow
+              ok={s.renderEncoder !== "none"}
+              label="Exporting"
+              detail={
+                s.renderEncoder === "h264_nvenc"
+                  ? "Encodes on your NVIDIA GPU (NVENC)."
+                  : s.renderEncoder === "libx264"
+                    ? "Encodes on the CPU (x264). Set RENDER_ENCODER=auto with an NVIDIA GPU for faster exports."
+                    : "Needs FFmpeg."
+              }
+            />
+            <StatusRow
+              ok={s.captionBurnIn}
+              label="Burned-in captions"
+              detail={s.captionBurnIn ? "Available (libass)." : "Your FFmpeg build has no libass, so exports can't include captions. Install a full FFmpeg build."}
+            />
+            <StatusRow ok={s.faceTracking} label="Auto reframe" detail={s.faceTracking ? "Face tracking ready (OpenCV)." : "OpenCV isn't installed: pip install -r requirements.txt"} />
+            <StatusRow ok label="Music folder" detail={`${s.musicDir}. Audio files here show up in the studio.`} />
             <StatusRow ok label="Worker" detail={`${s.worker === "embedded" ? "Runs inside the API process" : "Separate process (python -m app.worker)"} · ${s.queuedJobs} job(s) queued or running`} />
             <StatusRow ok label="Data folder" detail={s.dataDir} />
           </div>

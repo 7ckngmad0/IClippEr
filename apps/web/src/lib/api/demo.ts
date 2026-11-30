@@ -75,7 +75,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const nowIso = () => new Date().toISOString();
 
 function unavailable(feature: string): never {
-  throw new ApiError(501, "demo_unavailable", `${feature} runs on the processing backend, which arrives in a later phase. You're viewing demo data.`);
+  throw new ApiError(501, "demo_unavailable", `${feature} needs the local API. You're looking at demo data right now.`);
 }
 
 // ---------- deterministic helpers ----------
@@ -170,6 +170,7 @@ function buildClips(project: StoredProject, seeds: ClipSeed[]): Clip[] {
         words: wordsFor(hook + " " + description, start, end),
         edit: defaultEdit(project.settings, start, end),
         renderStatus: "none" as const,
+        renderProgress: 0,
         downloadUrl: null,
         // media time = source time − previewBase, so clip.start lands on mediaStart.
         previewBase: start - mediaStart,
@@ -465,7 +466,13 @@ export const demoClient: ApiClient = {
     unavailable("Regenerating a clip with AI");
   },
   async renderClip() {
-    unavailable("Rendering");
+    unavailable("Exporting");
+  },
+  async renderAll() {
+    unavailable("Exporting");
+  },
+  async listMusic() {
+    return [];
   },
   clipDownloadUrl: () => "",
   projectZipUrl: () => "",

@@ -4,6 +4,7 @@ import {
   type ClipEditState,
   type ClipSort,
   type CreateProjectInput,
+  type MusicTrack,
   type Project,
   type SystemStatus,
   type UploadResult,
@@ -31,7 +32,12 @@ export interface ApiClient {
   getClip(id: string): Promise<Clip>;
   updateClip(id: string, patch: ClipPatch): Promise<Clip>;
   regenerateClip(id: string): Promise<Clip>;
-  renderClip(id: string): Promise<Clip>;
+  /** Queue an MP4 export. No-op when an up-to-date export exists, unless forced. */
+  renderClip(id: string, force?: boolean): Promise<Clip>;
+  /** Queue exports for every clip in the project that isn't up to date. */
+  renderAll(projectId: string): Promise<Clip[]>;
+  /** Background tracks found in the API's storage/music folder. */
+  listMusic(): Promise<MusicTrack[]>;
   /** URL the browser can navigate to for a download (server sets Content-Disposition). */
   clipDownloadUrl(id: string): string;
   projectZipUrl(projectId: string): string;
@@ -104,7 +110,9 @@ export const httpClient: ApiClient = {
   getClip: (id) => request(`/clips/${id}`),
   updateClip: (id, patch) => request(`/clips/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   regenerateClip: (id) => request(`/clips/${id}/regenerate`, { method: "POST" }),
-  renderClip: (id) => request(`/clips/${id}/render`, { method: "POST" }),
+  renderClip: (id, force) => request(`/clips/${id}/render${force ? "?force=true" : ""}`, { method: "POST" }),
+  renderAll: (projectId) => request(`/projects/${projectId}/render`, { method: "POST" }),
+  listMusic: () => request("/music"),
   clipDownloadUrl: (id) => `${BASE}/clips/${id}/download`,
   projectZipUrl: (projectId) => `${BASE}/projects/${projectId}/download.zip`,
   clipPreviewUrl: (clip) => `${BASE}/clips/${clip.id}/preview`,

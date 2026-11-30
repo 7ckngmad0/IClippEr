@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     llm_window_seconds: int = 1200  # transcript window per candidate-mining call
     llm_min_score: int = 55  # clips scoring below this are dropped (quality over quantity)
 
+    # Rendering
+    render_encoder: str = "auto"  # auto = NVIDIA NVENC when it works, else libx264 | libx264
+
     @property
     def db_url(self) -> str:
         return self.database_url or f"sqlite:///{(self.data_dir / 'iclipper.db').as_posix()}"
