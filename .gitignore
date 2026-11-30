@@ -1,0 +1,14 @@
+# Python
+apps/api/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local data & secrets
+apps/api/storage/
+apps/api/.env
+apps/web/.env.local
+
+# Node
+node_modules/
+apps/web/.next/

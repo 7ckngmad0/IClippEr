@@ -1,0 +1,16 @@
+fastapi>=0.162
+uvicorn[standard]>=0.54
+sqlalchemy>=2.1
+pydantic-settings>=2.16
+python-multipart>=0.0.33
+httpx>=0.28
+imageio-ffmpeg>=0.8   # bundled FFmpeg fallback when none is on PATH
+yt-dlp>=2026.10       # only used when YOUTUBE_MEDIA_FETCH_ENABLED=true
+numpy>=2.5
+faster-whisper>=1.2   # local transcription
+google-genai>=2.34    # LLM_PROVIDER=gemini
+anthropic>=2.3        # LLM_PROVIDER=anthropic
+# NVIDIA GPU transcription (optional; ~1 GB). Without these Whisper runs on the CPU.
+nvidia-cublas-cu12; platform_machine == "AMD64" or platform_machine == "x86_64"
+nvidia-cudnn-cu12>=9,<10; platform_machine == "AMD64" or platform_machine == "x86_64"
+pytest>=9
