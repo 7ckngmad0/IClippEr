@@ -176,6 +176,18 @@ export interface UploadResult {
   duplicateOf?: string | null;
 }
 
+/** What POST /clips/:id/concat did. */
+export interface ConcatHandoff {
+  /** The Concat project folder on this PC. */
+  projectPath: string;
+  /** Whether Concat's window was asked to open it. */
+  opened: boolean;
+  reframe: "faces" | "manual" | "center" | "none";
+  captions: number;
+  /** Things that didn't carry over (loudness, watermark...). */
+  notes: string[];
+}
+
 export interface SystemStatus {
   ffmpeg: string | null;
   ffmpegSource: "system" | "bundled" | "missing";

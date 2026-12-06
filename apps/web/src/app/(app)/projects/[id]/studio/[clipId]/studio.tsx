@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, AudioLines, Captions, Check, Crop, Download, FileText, Loader2, Palette, RefreshCw, RotateCcw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, AudioLines, Captions, Check, Crop, Download, ExternalLink, FileText, Loader2, Palette, RefreshCw, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -16,7 +16,7 @@ import { EmptyState, ScoreRing } from "@/components/app/bits";
 import { groupWords } from "@/components/app/caption-overlay";
 import { ClipPlayer, type ClipPlayerHandle } from "@/components/app/clip-player";
 import { Timeline } from "@/components/app/timeline";
-import { exportLabel, isExporting, useDownloadClip, useRegenerateClip } from "@/components/app/clip-actions";
+import { exportLabel, isExporting, useDownloadClip, useOpenInConcat, useRegenerateClip } from "@/components/app/clip-actions";
 
 const COLORS = ["#ffffff", "#facc15", "#22d3ee", "#4ade80", "#f472b6", "#a78bfa", "#fb923c"];
 
@@ -117,6 +117,7 @@ function StudioEditor({ clip, projectId, siblings }: { clip: Clip; projectId: st
   const { mutate: saveClip } = useUpdateClip();
   const dl = useDownloadClip();
   const regen = useRegenerateClip();
+  const concat = useOpenInConcat();
   const { data: tracks } = useMusic();
   const { data: system } = useSystem();
   const player = useRef<ClipPlayerHandle>(null);
@@ -145,6 +146,22 @@ function StudioEditor({ clip, projectId, siblings }: { clip: Clip; projectId: st
     }, 800);
     return () => clearTimeout(t);
   }, [saveState, patch, clip.id, saveClip]);
+
+  // Concat gets the clip as it is on the server, so unsaved edits go first.
+  const openInConcat = () => {
+    if (saveState === "saved") return concat.open(clip);
+    setSaveState("saving");
+    saveClip(
+      { id: clip.id, patch: patch() },
+      {
+        onSuccess: (saved) => {
+          setSaveState("saved");
+          concat.open(saved);
+        },
+        onError: () => setSaveState("error"),
+      },
+    );
+  };
 
   // Export what's on screen: save pending edits first, then render.
   const exportClip = () => {
@@ -219,6 +236,9 @@ function StudioEditor({ clip, projectId, siblings }: { clip: Clip; projectId: st
           </span>
           <Button variant="ghost" size="sm" loading={regen.pending} onClick={() => regen.regenerate(clip)}>
             <RefreshCw /> Regenerate
+          </Button>
+          <Button variant="secondary" size="sm" loading={concat.pending} onClick={openInConcat} title="Finish this clip by hand in Concat">
+            <ExternalLink /> Open in Concat
           </Button>
           <Button size="sm" loading={dl.pending || isExporting(clip)} onClick={exportClip}>
             {!isExporting(clip) && <Download />} {exportLabel(clip)}

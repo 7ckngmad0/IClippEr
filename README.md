@@ -62,6 +62,21 @@ By default a YouTube link only pulls the title, thumbnail and some checks (priva
 
 A `YOUTUBE_API_KEY` is optional. Without one, only the title and channel get checked.
 
+## Finishing a clip in Concat
+
+IClippEr's editor covers trims, captions and framing. For anything past that (transitions, effects, extra titles, B-roll) there's an **Open in Concat** button in the studio. It hands the clip to [Concat](https://github.com/jub0t/Concat), a free desktop video editor, as a ready-made project:
+
+- the source video, trimmed to the clip
+- the face-tracking crop, as position keyframes you can tweak
+- the captions as real Concat captions, with the word being said highlighted
+- your voice volume and music track
+
+Install Concat first. IClippEr looks for it in the usual install folders; if yours is somewhere else, set `CONCAT_PATH` in `apps/api/.env`. Projects are saved to `Videos/IClippEr` in your user folder (`CONCAT_PROJECTS_DIR` to change that), and Concat opens on the new project.
+
+Export from Concat when you're done. Loudness normalization, the watermark and the progress bar only happen in IClippEr's own export, so use that one if you don't need anything Concat adds.
+
+IClippEr talks to Concat through Concat's built-in MCP server (`concat --mcp`) and runs it as a separate program. None of Concat's code is in this repo.
+
 ## Tests
 
 ```powershell

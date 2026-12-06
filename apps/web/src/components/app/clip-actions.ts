@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError, type Clip } from "@/lib/api";
 import { useClipAction, useRenderAll } from "@/lib/api/hooks";
@@ -81,6 +82,25 @@ export function useDownloadAll() {
         onSuccess: (all) => {
           const todo = all.filter(isExporting).length;
           toast.success(`Exporting ${todo} clip${todo === 1 ? "" : "s"}. Download the ZIP once they're done.`);
+        },
+        onError: reportError,
+      });
+    },
+  };
+}
+
+/** Rebuild a clip as a Concat project (trim, crop, captions, music) and open it there. */
+export function useOpenInConcat() {
+  const send = useMutation({ mutationFn: (id: string) => api.sendToConcat(id) });
+  return {
+    pending: send.isPending,
+    open(clip: Clip) {
+      send.mutate(clip.id, {
+        onSuccess: (r) => {
+          toast.success(r.opened ? "Opening in Concat" : "Concat project saved", {
+            description: [r.projectPath, ...r.notes].join(" "),
+            duration: 8000,
+          });
         },
         onError: reportError,
       });

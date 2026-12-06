@@ -2,6 +2,7 @@ import {
   ApiError,
   type Clip,
   type ClipEditState,
+  type ConcatHandoff,
   type ClipSort,
   type CreateProjectInput,
   type MusicTrack,
@@ -34,6 +35,8 @@ export interface ApiClient {
   regenerateClip(id: string): Promise<Clip>;
   /** Queue an MP4 export. No-op when an up-to-date export exists, unless forced. */
   renderClip(id: string, force?: boolean): Promise<Clip>;
+  /** Rebuild the clip as a Concat project and open it in Concat. */
+  sendToConcat(id: string): Promise<ConcatHandoff>;
   /** Queue exports for every clip in the project that isn't up to date. */
   renderAll(projectId: string): Promise<Clip[]>;
   /** Background tracks found in the API's storage/music folder. */
@@ -111,6 +114,7 @@ export const httpClient: ApiClient = {
   updateClip: (id, patch) => request(`/clips/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   regenerateClip: (id) => request(`/clips/${id}/regenerate`, { method: "POST" }),
   renderClip: (id, force) => request(`/clips/${id}/render${force ? "?force=true" : ""}`, { method: "POST" }),
+  sendToConcat: (id) => request(`/clips/${id}/concat`, { method: "POST" }),
   renderAll: (projectId) => request(`/projects/${projectId}/render`, { method: "POST" }),
   listMusic: () => request("/music"),
   clipDownloadUrl: (id) => `${BASE}/clips/${id}/download`,

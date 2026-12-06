@@ -11,7 +11,7 @@ from ...core.db import get_db
 from ...core.errors import ApiError, not_found
 from ...models import Clip
 from ...schemas import ClipOut, ClipPatch
-from ...services import detect, llm
+from ...services import concat_bridge, detect, llm
 from ...worker.pipeline import _read_json, build_clip
 from ...worker.queue import enqueue_render
 from .serializers import clip_out, render_state
@@ -90,6 +90,27 @@ def render(clip_id: str, force: bool = False, db: Session = Depends(get_db)):
         enqueue_render(db, c)
         db.commit()
     return clip_out(c)
+
+
+@router.post("/clips/{clip_id}/concat")
+def open_in_concat(clip_id: str, db: Session = Depends(get_db)):
+    """Rebuild the clip as a Concat project (trim, crop, captions, music) and open it there."""
+    c = _get(db, clip_id)
+    p = c.project
+    src = (p.media or {}).get("source")
+    if not src or not (path := storage.resolve(src)).exists():
+        raise not_found("Source media")
+    edit = dict(c.edit)
+    music = storage.music_track(edit["musicTrackId"]) if edit.get("musicTrackId") else None
+    snapshot = dict(src=path, probe=(p.media or {}).get("probe") or {}, edit=edit, words=list(c.words),
+                    title=c.title, rank=c.rank, clip_id=c.id, music=music)
+    db.close()  # building the project can take a while; don't hold the database
+    try:
+        return concat_bridge.send(**snapshot)
+    except concat_bridge.ConcatUnavailable as e:
+        raise ApiError(503, "concat_not_found", str(e)) from e
+    except concat_bridge.ConcatError as e:
+        raise ApiError(502, "concat_error", f"Concat: {e}") from e
 
 
 @router.get("/clips/{clip_id}/preview")

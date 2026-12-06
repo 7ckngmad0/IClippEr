@@ -471,6 +471,9 @@ export const demoClient: ApiClient = {
   async renderAll() {
     unavailable("Exporting");
   },
+  async sendToConcat() {
+    unavailable("Opening a clip in Concat");
+  },
   async listMusic() {
     return [];
   },

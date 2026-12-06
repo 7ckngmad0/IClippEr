@@ -12,3 +12,4 @@ apps/web/.env.local
 # Node
 node_modules/
 apps/web/.next/
+.venv/

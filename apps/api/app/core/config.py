@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     # Rendering
     render_encoder: str = "auto"  # auto = NVIDIA NVENC when it works, else libx264 | libx264
 
+    # Concat (optional editor for finishing a clip by hand: github.com/jub0t/Concat)
+    concat_path: str = ""  # empty = look in the usual install folders
+    concat_projects_dir: Path | None = None  # empty = ~/Videos/IClippEr
+    concat_mcp_mode: str = "auto"  # auto | window | headless (see Concat's docs/MCP.md)
+    concat_open_after: bool = True  # open the project in Concat's window once it's built
+
     @property
     def db_url(self) -> str:
         return self.database_url or f"sqlite:///{(self.data_dir / 'iclipper.db').as_posix()}"
