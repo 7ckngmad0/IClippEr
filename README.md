@@ -15,11 +15,29 @@ It runs on my own PC. No accounts, no watermark you didn't ask for, no "3 free e
 
 ## Quick start (Windows)
 
-1. Install [Python 3.12](https://www.python.org/downloads/release/python-3120/) (tick "Add python.exe to PATH") and [Node.js](https://nodejs.org) (LTS).
-2. Download this repo (Code → Download ZIP, then extract it) or `git clone` it.
-3. Double-click `start.bat`. The first run installs everything (about 2 GB, can take 10–20 minutes) and asks for a free Gemini key from [aistudio.google.com](https://aistudio.google.com).
+You only do steps 1–5 once.
 
-IClippEr opens in your browser. Keep the two windows it opens running while you use it, and double-click `start.bat` again next time. FFmpeg is included, so you don't need to install it.
+1. **Install Python 3.12** from [python.org](https://www.python.org/downloads/release/python-3120/). Scroll down to "Windows installer (64-bit)". On the first screen of the installer, **tick "Add python.exe to PATH"** before clicking Install.
+2. **Install Node.js** from [nodejs.org](https://nodejs.org). Take the LTS version and click Next through the installer.
+3. **Download IClippEr:** at the top of this page, click the green **Code** button, then **Download ZIP**. Right-click the ZIP, choose **Extract All**, and put the folder somewhere easy to find, like your Desktop.
+4. **Get a free Gemini key:** go to [aistudio.google.com](https://aistudio.google.com), sign in with Google, click **Get API key**, then **Create API key**, and copy it.
+5. **Open the IClippEr folder and double-click `start.bat`.**
+   - If Windows says it "protected your PC", click **More info → Run anyway**.
+   - The first time, it downloads about 2 GB and can take 10–20 minutes. Leave it running.
+   - When it asks for your key, paste it with right-click and press Enter.
+
+When it's done, IClippEr opens in your browser. Two black windows also open. **Keep them open** while you use IClippEr, and close them when you're done.
+
+**Every time after that:** just double-click `start.bat`.
+
+**Tips:**
+
+- The first video takes longer because it downloads the speech-recognition model.
+- Without an NVIDIA graphics card it still works, just slower.
+- If it says Python or Node isn't found, restart your PC and try again. If it still fails, reinstall Python and make sure "Add python.exe to PATH" is ticked.
+- You don't need to install FFmpeg. It's included.
+
+**Updating:** download the ZIP again and extract it over your old folder, then double-click `start.bat`. It reinstalls only what changed. If you extract into a new folder instead, you'll have to enter your key again, and your old projects stay in the old folder.
 
 ## Setup
 
