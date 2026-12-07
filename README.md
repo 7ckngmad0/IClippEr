@@ -13,6 +13,14 @@ It runs on my own PC. No accounts, no watermark you didn't ask for, no "3 free e
 5. **Edit** in the studio if you want: trim, change the caption style, fix a misheard word, pick 9:16, 1:1 or 16:9.
 6. **Export** to MP4. The crop follows whoever is talking, captions and the progress bar are burned in, and the audio is normalized to -14 LUFS (what TikTok, Shorts and Reels use). You can also grab everything at once as a ZIP.
 
+## Quick start (Windows)
+
+1. Install [Python 3.12](https://www.python.org/downloads/release/python-3120/) (tick "Add python.exe to PATH") and [Node.js](https://nodejs.org) (LTS).
+2. Download this repo (Code → Download ZIP, then extract it) or `git clone` it.
+3. Double-click `start.bat`. The first run installs everything (about 2 GB, can take 10–20 minutes) and asks for a free Gemini key from [aistudio.google.com](https://aistudio.google.com).
+
+IClippEr opens in your browser. Keep the two windows it opens running while you use it, and double-click `start.bat` again next time. FFmpeg is included, so you don't need to install it.
+
 ## Setup
 
 You need Python 3.12, Node 20+, and FFmpeg. If FFmpeg isn't on your PATH, the API falls back to the copy that comes with `imageio-ffmpeg`.
